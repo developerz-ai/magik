@@ -134,6 +134,62 @@ class CheckScriptTest < Minitest::Test
     end
   end
 
+  def test_docs_rejects_same_checkout_absolute_links_whose_path_is_missing
+    # An absolute URL into THIS repository is a promise about a file in this
+    # checkout. It must be judged offline, the same as a relative link, while
+    # an absolute URL anywhere else stays advisory.
+    missing = {
+      "https://github.com/developerz-ai/magik/blob/main/docs/idea/absent.md" => "docs/idea/absent.md",
+      "https://github.com/developerz-ai/magik/tree/master/apps/magik/absent_dir" => "apps/magik/absent_dir",
+      "https://raw.githubusercontent.com/developerz-ai/magik/main/apps/magik/absent.rb" => "apps/magik/absent.rb"
+    }
+    advisory = [
+      "https://example.invalid/absent",
+      "https://github.com/developerz-ai/ultimate/blob/main/absent.md",
+      "https://raw.githubusercontent.com/developerz-ai/ultimate/main/absent.rb"
+    ]
+
+    with_docs_checkout do |root|
+      source = "README.md"
+      links = missing.keys.map { |url| "[missing](#{url})" } + advisory.map { |url| "[elsewhere](#{url})" }
+      # Present targets, including fragment/query suffixes and a non-main ref,
+      # must resolve against the checkout and keep the step green.
+      links << "[present](https://github.com/developerz-ai/magik/blob/main/README.md#heading)"
+      links << "[present query](https://raw.githubusercontent.com/developerz-ai/magik/abc123/README.md?raw=1)"
+      # A broken relative link must still be reported in the same scan.
+      links << "[relative](missing-relative.md)"
+      File.write(File.join(root, source), "#{links.join("\n")}\n")
+
+      data, status = run_docs_check(root)
+
+      assert_equal 1, status, data.inspect
+      refute data["ok"]
+      assert_equal "broken_markdown_links", data.dig("steps", 0, "reason")
+      got = data.dig("steps", 0, "got")
+
+      missing.each_key { |url| assert_includes got, "#{source}  ->  #{url}" }
+      assert_includes got, "#{source}  ->  missing-relative.md"
+      advisory.each { |url| refute_includes got, "#{source}  ->  #{url}" }
+
+      # Remove the deliberately broken relative link, then create exactly the
+      # same-checkout targets. The third-party URLs still point at paths that
+      # do not exist here and must remain advisory.
+      File.write(File.join(root, source), "#{links[0..-2].join("\n")}\n")
+      missing.each_value do |path|
+        target = File.join(root, path)
+        FileUtils.mkdir_p(File.dirname(target))
+        File.write(target, "# Restored\n")
+      end
+
+      data, status = run_docs_check(root)
+
+      assert_equal 0, status, data.inspect
+      assert data["ok"]
+      assert_equal "pass", data.dig("steps", 0, "status")
+      assert_includes data.dig("steps", 0, "got"), "Markdown files scanned"
+    end
+  end
+
   def test_docs_excludes_existing_ignored_directories_and_git_metadata
     with_docs_checkout do |root|
       %w[vendor doc node_modules tmp .git].each do |directory|

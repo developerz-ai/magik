@@ -25,6 +25,9 @@ no dependency changed.
 
 ### Fixed
 
+- The blocking docs check now resolves absolute links into this checkout offline and fails when
+  the target path is missing, reporting the source and target. Third-party links stay advisory
+  (lychee). No framework runtime behaviour changed.
 - **Documentation only:** corrected the boundaries and feature-contribution architecture pages
   and their packaged mirrors to describe repository checks as already executed by `bin/check`'s
   aggregate `checks` step. Documented `bin/check --only checks` and retained direct boundary-check
