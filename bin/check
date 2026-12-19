@@ -43,6 +43,7 @@ require "json"
 require "open3"
 require "time"
 require "tmpdir"
+require "uri"
 
 ROOT = File.expand_path("..", __dir__)
 Dir.chdir(ROOT)
@@ -144,20 +145,39 @@ end
 # checkout and is judged offline, like a relative link. Returns the
 # checkout-relative path for those URLs, and nil for third-party or unrelated
 # URLs so they stay advisory (lychee covers them). The ref segment is
-# discarded; no network access happens here.
+# discarded; no network access happens here. Slash-containing refs are
+# ambiguous in GitHub URLs, so conflicting plausible paths are reported.
 # @param target [String] the raw Markdown link target
 # @return [String, nil] the path under ROOT when the URL targets this checkout
 def checkout_link_path(target)
   clean = target.split("#").first.to_s.split("?").first.to_s
   patterns = [
-    %r{\Ahttps?://github\.com/developerz-ai/magik/(?:blob|tree|raw)/[^/]+/(.+)\z},
-    %r{\Ahttps?://raw\.githubusercontent\.com/developerz-ai/magik/[^/]+/(.+)\z}
+    %r{\Ahttps?://github\.com/developerz-ai/magik/(?:blob|tree|raw)/(.+)\z},
+    %r{\Ahttps?://raw\.githubusercontent\.com/developerz-ai/magik/(.+)\z}
   ]
   patterns.each do |pattern|
     match = pattern.match(clean)
-    return match[1] if match
+    next unless match
+
+    return checkout_ref_path(match[1])
   end
   nil
+end
+
+def checkout_ref_path(ref_and_path)
+  parts = ref_and_path.split("/")
+  parts.shift(2) if parts[0] == "refs" && %w[heads tags].include?(parts[1])
+  parts.shift
+  candidates = parts.each_index.map { |index| URI::DEFAULT_PARSER.unescape(parts[index..].join("/")) }
+  select_checkout_candidate(candidates)
+end
+
+def select_checkout_candidate(candidates)
+  plausible = candidates.select { |path| File.exist?(File.join(ROOT, path.split("/").first)) }
+  existing, missing = plausible.partition { |path| File.exist?(File.join(ROOT, path)) }
+  return :ambiguous if existing.any? && missing.any?
+
+  existing.first || plausible.first || candidates.first
 end
 
 Step = Struct.new(:name, :title, :command, :body, keyword_init: true)
@@ -527,6 +547,11 @@ STEPS = [
           if target.start_with?("http://", "https://")
             checkout_path = checkout_link_path(target)
             next unless checkout_path
+
+            if checkout_path == :ambiguous
+              broken << "#{file}  ->  #{target} (ambiguous ref and path)"
+              next
+            end
 
             broken << "#{file}  ->  #{target}" unless File.exist?(File.join(ROOT, checkout_path))
             next

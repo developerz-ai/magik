@@ -16,11 +16,11 @@ without notice, and `0.0.1` in particular ships no API at all.
 
 ## [Unreleased]
 
-Documentation and planning only, with one exception: **no framework behaviour changed, because there
+Documentation and planning only, with two tooling exceptions: **no framework behaviour changed, because there
 is none** — the spec was amended from measurement and rewritten as a clean v1, and everything below
-is the rest of the repository being brought back into agreement with it. The single
-non-documentation entry is a change to a repository script — the optional PostgreSQL probe now
-reports its missing `pg` prerequisite instead of raising a bare `LoadError`. No framework code and
+is the rest of the repository being brought back into agreement with it. The optional PostgreSQL probe now
+reports its missing `pg` prerequisite instead of raising a bare `LoadError`, and the docs check validates
+same-repository absolute links. No framework code and
 no dependency changed.
 
 ### Fixed
