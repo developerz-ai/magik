@@ -29,10 +29,11 @@ prerequisite instead of raising a bare `LoadError`. No framework code and no dep
   file's headings and fail when no heading matches.** `bin/check`'s `docs` step reports reason
   `broken_markdown_links` and `apps/magik/scripts/checks/shipped_links.rb` emits
   `MAGIK_DEV_SHIPPED_LINK_MISSING_HEADING`; both name the source link and the unresolved fragment so
-  the edit is unambiguous. Only in-scope links with a path part to an existing, packaged `.md` file
-  are checked: pure `#fragment`, external URLs, template targets and mutable-`main` repository links
-  are still skipped, and existing file-existence, escape, unpackaged and mutable-main findings are
-  unchanged. Framework behaviour is unchanged; no framework code or dependency changed.
+  the edit is unambiguous. The shipped-link scanner checks only in-scope packaged `.md` targets;
+  `bin/check` also checks Markdown targets in the checkout. Pure `#fragment`, external URLs and
+  template targets are skipped, and the shipped-link scanner retains its mutable-`main` findings.
+  Existing file-existence, escape and unpackaged findings are unchanged. Framework behaviour is
+  unchanged; no framework code or dependency changed.
 - **Documentation only:** corrected the boundaries and feature-contribution architecture pages
   and their packaged mirrors to describe repository checks as already executed by `bin/check`'s
   aggregate `checks` step. Documented `bin/check --only checks` and retained direct boundary-check

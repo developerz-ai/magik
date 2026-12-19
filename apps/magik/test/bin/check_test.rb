@@ -234,8 +234,7 @@ class BinCheckGateTest < Minitest::Test
   # A file this test reads must exist, so a moved path fails as itself instead
   # of as a mysteriously empty match or a stale contract.
   #
-  # Write one fixture under the docs scan, run the docs step as a subprocess,
-  # then remove the fixture even when an assertion fails.
+  # Run each fixture in an isolated checkout so concurrent docs scans cannot see it.
   #
   # @param body [String] the fixture's Markdown
   # @yieldparam step [Hash] the step's JSON verdict
@@ -243,18 +242,23 @@ class BinCheckGateTest < Minitest::Test
   # @yieldparam err [String] the child's stderr
   # @return [void]
   def with_docs_fixture(body)
-    fixture = File.join(ROOT, "apps", "magik", "test", "fixtures", "docs_fragment.md")
-    FileUtils.mkdir_p(File.dirname(fixture))
-    File.write(fixture, "# Fragment fixture\n\n#{body}\n")
-
-    begin
-      out, err, _status = run_check("--only", "docs", "--json")
+    Dir.mktmpdir("magik-check-docs") do |root|
+      %w[bin/check apps/magik/scripts/lib/markdown.rb].each do |path|
+        target = File.join(root, path)
+        FileUtils.mkdir_p(File.dirname(target))
+        FileUtils.cp(File.join(ROOT, path), target)
+      end
+      target = File.join(root, "apps/magik/wiki/Project-Layout.md")
+      FileUtils.mkdir_p(File.dirname(target))
+      File.write(target, "# Project layout\n\n## When to move\n")
+      fixture = File.join(root, "apps", "magik", "test", "fixtures", "docs_fragment.md")
+      FileUtils.mkdir_p(File.dirname(fixture))
+      File.write(fixture, "# Fragment fixture\n\n#{body}\n")
+      out, err, _status = Open3.capture3(RbConfig.ruby, File.join(root, "bin/check"), "--only", "docs", "--json")
       step = JSON.parse(out).fetch("steps").first
 
       assert_equal "docs", step["name"], "wrong step: #{out}"
       yield step, out, err
-    ensure
-      FileUtils.rm_f(fixture)
     end
   end
 

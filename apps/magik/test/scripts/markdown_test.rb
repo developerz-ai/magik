@@ -115,4 +115,25 @@ class MagikScriptsMarkdownTest < Minitest::Test
     assert_includes slugs, "when-to-move"
     assert_includes slugs, "the-migration-is-mechanical"
   end
+
+  def test_heading_slugs_include_indented_and_setext_headings
+    source = "  ## Indented\n    # code\nSetext heading\n---\nOther\n===\n# Last\n---\n"
+
+    assert_equal %w[indented setext-heading other last], Markdown.heading_slugs(source)
+  end
+
+  def test_heading_slugs_disambiguate_duplicates_and_literal_suffixes
+    source = "# Setup\n# Setup\n# Setup-1\n# Setup\n# Setup-1\n"
+
+    assert_equal %w[setup setup-1 setup-1-1 setup-2 setup-1-2], Markdown.heading_slugs(source)
+  end
+
+  def test_longer_closing_fences_do_not_hide_following_headings_or_links
+    source = "```ruby\n# hidden\n````\n# Visible\n[visible](ok.md)\n"
+    document = Markdown.new(source)
+
+    assert_equal ["visible"], Markdown.heading_slugs(source)
+    assert_equal ["ok.md"], document.links.map(&:target)
+    assert_equal "# hidden\n", document.fences.first.body
+  end
 end

@@ -3,6 +3,7 @@
 require "fileutils"
 require "json"
 require "open3"
+require "pathname"
 require "rbconfig"
 require "tmpdir"
 require "test_helper"
@@ -153,6 +154,36 @@ class CheckScriptTest < Minitest::Test
       assert data["ok"]
       assert_equal "pass", data.dig("steps", 0, "status")
       assert_includes data.dig("steps", 0, "got"), "1 Markdown files scanned"
+    end
+  end
+
+  def test_docs_decodes_fragments_and_does_not_read_outside_checkout
+    with_docs_checkout do |root|
+      File.write(File.join(root, "target.md"), "# Café\n# C++\n")
+      File.write(File.join(root, "README.md"), "[cafe](target.md#caf%C3%A9)\n")
+      data, status = run_docs_check(root)
+
+      assert_equal 0, status, data.inspect
+      File.write(File.join(root, "README.md"), "[plus](target.md#c++)\n")
+      data, status = run_docs_check(root)
+
+      assert_equal 1, status, data.inspect
+
+      Dir.mktmpdir("magik-outside") do |outside|
+        File.write(File.join(outside, "secret.md"), "# Secret\n")
+        File.symlink(File.join(outside, "secret.md"), File.join(root, "outside.md"))
+        File.write(File.join(root, "README.md"), "[outside](outside.md#secret)\n")
+        data, status = run_docs_check(root)
+
+        assert_equal 1, status, data.inspect
+        assert_equal "broken_markdown_links", data.dig("steps", 0, "reason")
+        relative = Pathname.new(File.join(outside, "secret.md")).relative_path_from(Pathname.new(root))
+        File.write(File.join(root, "README.md"), "[outside](#{relative}#secret)\n")
+        data, status = run_docs_check(root)
+
+        assert_equal 1, status, data.inspect
+        assert_includes data.dig("steps", 0, "got"), "outside checkout"
+      end
     end
   end
 

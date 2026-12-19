@@ -94,7 +94,7 @@ class MagikScriptsShippedLinksTest < Minitest::Test
     assert_includes finding.cause, "wiki/Home.md:1"
     assert_includes finding.cause, "Project-Layout.md#definitely-missing-heading"
     assert_includes finding.cause, "definitely-missing-heading"
-    assert_includes finding.fix, "wiki/Home.md:1"
+    assert_includes finding.fix, "wiki/Home.md"
     assert_includes finding.fix, "#project-layout", "fix names an existing heading on the target"
   end
 
@@ -106,6 +106,73 @@ class MagikScriptsShippedLinksTest < Minitest::Test
     )
 
     assert_empty findings.map(&:code), findings.map(&:cause).inspect
+  end
+
+  def test_fragment_is_not_truncated_at_a_second_hash
+    finding = only(
+      "[x](Project-Layout.md#project-layout#extra)",
+      page: "wiki/Home.md", packaged: packaged_layout, headings: headings
+    )
+
+    assert_equal "MAGIK_DEV_SHIPPED_LINK_MISSING_HEADING", finding.code
+    assert_includes finding.cause, "project-layout#extra"
+  end
+
+  def test_fragment_percent_decoding_preserves_plus
+    source = "[encoded](Project-Layout.md#hello%20world)\n[plus](Project-Layout.md#c++%20guide)\n"
+    found = ShippedLinks.audit(
+      links(source), page: "wiki/Home.md", packaged: packaged_layout,
+                     headings: { "wiki/Project-Layout.md" => ["hello world", "c++ guide"] }
+    )
+
+    assert_empty found
+  end
+
+  def test_missing_heading_fix_is_runnable_and_removes_fragment_when_no_headings_exist
+    require "tmpdir"
+    require "open3"
+
+    require "fileutils"
+    Dir.mktmpdir("link fix ") do |dir|
+      FileUtils.mkdir_p("#{dir}/apps/magik")
+      page = "source 'quoted'.md"
+      source = "[x](target.md#missing)\n"
+      File.write("#{dir}/apps/magik/#{page}", source)
+      target = "target.md"
+      finding = only(source, page: page, packaged: [page, target], headings: { target => [] })
+      _out, err, status = Open3.capture3("sh", "-c", finding.fix, chdir: dir)
+
+      assert_predicate status, :success?, err
+      assert_equal "[x](target.md)\n", File.read("#{dir}/apps/magik/#{page}")
+    end
+  end
+
+  def test_run_reports_fragment_missing_in_collected_packaged_page
+    require "tmpdir"
+    require "open3"
+
+    Dir.mktmpdir("links") do |dir|
+      File.write("#{dir}/source.md", "[x](target.md#absent)\n")
+      File.write("#{dir}/target.md", "# Present\n")
+      script = <<~RUBY
+        require #{File.expand_path("../../scripts/checks/shipped_links", __dir__).inspect}
+        MagikScripts::Repo.define_singleton_method(:root) { Pathname.new(ARGV.fetch(0)) }
+        check = Class.new(MagikScripts::Checks::ShippedLinks)
+        check.define_singleton_method(:packaged_pages) { %w[source.md target.md] }
+        result = check.new.run
+        puts result.status
+        puts result.findings.map(&:code)
+      RUBY
+      out, err, status = Open3.capture3(RbConfig.ruby, "-e", script, dir)
+
+      assert_predicate status, :success?, err
+      assert_equal [MagikScripts::Result::FAIL.to_s, "MAGIK_DEV_SHIPPED_LINK_MISSING_HEADING"], out.lines.map(&:chomp)
+      File.write("#{dir}/target.md", "# Absent\n")
+      out, err, status = Open3.capture3(RbConfig.ruby, "-e", script, dir)
+
+      assert_predicate status, :success?, err
+      assert_equal MagikScripts::Result::PASS.to_s, out.strip
+    end
   end
 
   def test_an_unpackaged_target_with_a_fragment_keeps_its_original_finding

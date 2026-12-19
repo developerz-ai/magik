@@ -38,6 +38,8 @@
 #   MAGIK_DEV_SHIPPED_LINK_MISSING_HEADING  the packaged .md target exists, but no heading in
 #                                        it has the slug the link's #fragment names
 
+require "shellwords"
+require "uri"
 require_relative "../lib/scripts"
 require_relative "../lib/library"
 
@@ -153,7 +155,7 @@ module MagikScripts
         path, anchor = target.split("#", 2)
         return nil if path.nil? || path.empty?
 
-        fragment = anchor&.split("#")&.first
+        fragment = anchor && URI::DEFAULT_PARSER.unescape(anchor)
         if path.start_with?("/")
           return escapes(link, page: page, resolved: path, packaged: packaged, root_absolute: true)
         end
@@ -194,7 +196,7 @@ module MagikScripts
       # @return [MagikScripts::Finding]
       def self.missing_heading(link, page:, resolved:, fragment:, headings:, packaged:)
         slugs = headings.fetch(resolved, [])
-        candidate = slugs.first || "a heading in #{resolved}"
+        candidate = slugs.first ? URI.encode_www_form_component(slugs.first).gsub("+", "%20") : ""
         where = "#{page}:#{link.line}"
         target = link.target.inspect
         fixed = replacement(page: page, candidate: resolved, fragment: candidate, packaged: packaged)
@@ -203,8 +205,20 @@ module MagikScripts
           code: "MAGIK_DEV_SHIPPED_LINK_MISSING_HEADING", at: where,
           cause: "#{where} links to #{target}, whose fragment #{fragment.inspect} is not a heading " \
                  "in the packaged page #{resolved.inspect}",
-          fix: "in apps/magik/#{where}, change #{target} to #{fixed.inspect}"
+          fix: heading_fix(page, link, fixed)
         )
+      end
+
+      # @param page [String] app-relative linking page
+      # @param link [MagikScripts::Markdown::Link] original link
+      # @param fixed [String] replacement target
+      # @return [String] executable, line-scoped edit
+      def self.heading_fix(page, link, fixed)
+        script = "p,n,old,new = ARGV; lines = File.readlines(p); i = Integer(n) - 1; " \
+                 'abort "link not found" unless lines[i]&.include?(old); ' \
+                 "lines[i] = lines[i].sub(old, new); File.write(p, lines.join)"
+        args = ["ruby", "-e", script, "apps/magik/#{page}", link.line.to_s, link.target, fixed]
+        Shellwords.join(args)
       end
 
       # @param link [MagikScripts::Markdown::Link]

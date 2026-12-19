@@ -43,6 +43,7 @@ require "json"
 require "open3"
 require "time"
 require "tmpdir"
+require "uri"
 
 ROOT = File.expand_path("..", __dir__)
 Dir.chdir(ROOT)
@@ -520,6 +521,8 @@ STEPS = [
 
       broken = []
       files.sort.each do |file|
+        next unless File.file?(file) && File.realpath(file).start_with?("#{File.realpath(ROOT)}#{File::SEPARATOR}")
+
         body = File.read(file)
         # Strip fenced code blocks: a link inside an example is illustration, not
         # a promise that the path exists.
@@ -540,8 +543,15 @@ STEPS = [
 
           next if fragment.nil? || fragment.empty? || !resolved.end_with?(".md")
 
-          slugs = heading_slugs.call(File.read(resolved))
-          broken << "#{file}  ->  #{target} (missing heading # #{fragment})" unless slugs.include?(fragment)
+          real_path = File.realpath(resolved)
+          unless File.file?(real_path) && real_path.start_with?("#{File.realpath(ROOT)}#{File::SEPARATOR}")
+            broken << "#{file}  ->  #{target} (target outside checkout or not a regular file)"
+            next
+          end
+
+          slugs = heading_slugs.call(File.read(real_path))
+          decoded = URI::DEFAULT_PARSER.unescape(fragment)
+          broken << "#{file}  ->  #{target} (missing heading # #{fragment})" unless slugs.include?(decoded)
         end
       end
 
