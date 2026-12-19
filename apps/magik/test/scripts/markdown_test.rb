@@ -68,4 +68,51 @@ class MagikScriptsMarkdownTest < Minitest::Test
 
     assert_equal [["`MAGIK_A`", "a"]], rows
   end
+
+  def test_heading_slugs_mixed_atx_levels_and_punctuation
+    source = <<~MD
+      # First Heading
+      ## When to move
+      ### R1 — One concept
+      ###### Deep (but plain) heading
+      ####### seven hashes is not an ATX heading
+    MD
+
+    assert_equal [
+      "first-heading", "when-to-move", "r1--one-concept", "deep-but-plain-heading"
+    ], Markdown.heading_slugs(source)
+  end
+
+  def test_heading_slugs_preserve_underscores_and_drop_other_punctuation
+    source = "# audited — immutable_after — idempotent_by\n# C++ & C#: a/b.c\n"
+
+    assert_equal ["audited--immutable_after--idempotent_by", "c--c-abc"],
+                 Markdown.heading_slugs(source)
+  end
+
+  def test_heading_slugs_ignore_fenced_blocks_but_keep_later_headings
+    source = <<~MD
+      # Before
+
+      ```ruby
+      # not-a-heading
+      ## neither-is-this
+      ```
+
+      ~~~
+      ### nor-this
+      ~~~
+
+      ## After
+    MD
+
+    assert_equal %w[before after], Markdown.heading_slugs(source)
+  end
+
+  def test_heading_slugs_read_the_real_packaged_heading
+    slugs = Markdown.heading_slugs(MagikScripts::Repo.read("wiki/Project-Layout.md"))
+
+    assert_includes slugs, "when-to-move"
+    assert_includes slugs, "the-migration-is-mechanical"
+  end
 end

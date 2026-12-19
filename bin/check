@@ -494,6 +494,30 @@ STEPS = [
       files = Dir.glob("**/*.md", File::FNM_DOTMATCH).reject do |file|
         file.start_with?("vendor/", "doc/", "node_modules/", "tmp/", ".git/")
       end
+      # The docs step also runs in a checkout-shaped sandbox holding only
+      # bin/check, where the helper's file is absent. Use the shared rule when
+      # it is there; the fallback keeps those sandbox runs working with the
+      # same slug arithmetic for the ATX headings the scan already de-fenced.
+      helper = File.expand_path("../apps/magik/scripts/lib/markdown", __dir__)
+      require helper if File.file?("#{helper}.rb")
+      heading_slugs =
+        if defined?(MagikScripts::Markdown.heading_slugs)
+          MagikScripts::Markdown.method(:heading_slugs)
+        else
+          lambda do |text|
+            text.each_line.filter_map do |line|
+              # `each_line` keeps the newline: match against a chomped copy, the
+              # same way MagikScripts::Markdown.heading_slugs does. Without the
+              # chomp the `\z` anchor can never match an ATX heading line, and a
+              # sandbox without the helper silently accepts every fragment.
+              title = line.chomp[/\A\#{1,6}[\t ]+(.*?)[\t ]*\#*[\t ]*\z/, 1]
+              next if title.nil? || title.strip.empty?
+
+              title.downcase.gsub(/[^\p{Word}\- ]/, "").tr(" ", "-")
+            end
+          end
+        end
+
       broken = []
       files.sort.each do |file|
         body = File.read(file)
@@ -504,11 +528,20 @@ STEPS = [
           next if target.start_with?("http://", "https://", "mailto:", "#", "<")
           next if target.include?("{") || target.include?("$")
 
-          path = target.split("#").first.to_s.split("?").first.to_s
+          path, fragment = target.split("#", 2)
+          path = path.to_s.split("?").first.to_s
           next if path.empty?
 
           resolved = path.start_with?("/") ? File.join(ROOT, path) : File.expand_path(path, File.dirname(file))
-          broken << "#{file}  ->  #{target}" unless File.exist?(resolved)
+          unless File.exist?(resolved)
+            broken << "#{file}  ->  #{target}"
+            next
+          end
+
+          next if fragment.nil? || fragment.empty? || !resolved.end_with?(".md")
+
+          slugs = heading_slugs.call(File.read(resolved))
+          broken << "#{file}  ->  #{target} (missing heading # #{fragment})" unless slugs.include?(fragment)
         end
       end
 

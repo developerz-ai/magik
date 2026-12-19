@@ -82,6 +82,24 @@ module MagikScripts
       (stop ? rest.first(stop) : rest).join
     end
 
+    # GitHub-style anchors for the ATX headings in `source`, in document order.
+    # Fenced blocks are ignored: a `#` at the start of an example is not a
+    # heading the reader can jump to.
+    #
+    # @param source [String] Markdown text
+    # @return [Array<String>] downcased slugs with spaces turned into hyphens
+    # @example
+    #   Markdown.heading_slugs("## When to move")
+    #   # => ["when-to-move"]
+    def self.heading_slugs(source)
+      new(source.to_s).without_fences.each_line.filter_map do |line|
+        title = line.chomp[/\A\#{1,6}[\t ]+(.*?)[\t ]*\#*[\t ]*\z/, 1]
+        next if title.nil? || title.strip.empty?
+
+        title.downcase.gsub(/[^\p{Word}\- ]/, "").tr(" ", "-")
+      end
+    end
+
     # The cells of every pipe-table row in `text`, header and separator rows
     # dropped. The header is recognised by the separator underneath it, which
     # is the only thing that distinguishes it from a data row.

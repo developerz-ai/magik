@@ -16,15 +16,23 @@ without notice, and `0.0.1` in particular ships no API at all.
 
 ## [Unreleased]
 
-Documentation and planning only, with one exception: **no framework behaviour changed, because there
+Documentation, planning and repository-script fixes only: **no framework behaviour changed, because there
 is none** — the spec was amended from measurement and rewritten as a clean v1, and everything below
-is the rest of the repository being brought back into agreement with it. The single
-non-documentation entry is a change to a repository script — the optional PostgreSQL probe now
-reports its missing `pg` prerequisite instead of raising a bare `LoadError`. No framework code and
-no dependency changed.
+is the rest of the repository being brought back into agreement with it. The two
+non-documentation entries are changes to repository scripts: the docs link scanners now resolve
+fragments against target headings, and the optional PostgreSQL probe now reports its missing `pg`
+prerequisite instead of raising a bare `LoadError`. No framework code and no dependency changed.
 
 ### Fixed
 
+- **Both documentation link scanners now resolve a link's `#fragment` against the target Markdown
+  file's headings and fail when no heading matches.** `bin/check`'s `docs` step reports reason
+  `broken_markdown_links` and `apps/magik/scripts/checks/shipped_links.rb` emits
+  `MAGIK_DEV_SHIPPED_LINK_MISSING_HEADING`; both name the source link and the unresolved fragment so
+  the edit is unambiguous. Only in-scope links with a path part to an existing, packaged `.md` file
+  are checked: pure `#fragment`, external URLs, template targets and mutable-`main` repository links
+  are still skipped, and existing file-existence, escape, unpackaged and mutable-main findings are
+  unchanged. Framework behaviour is unchanged; no framework code or dependency changed.
 - **Documentation only:** corrected the boundaries and feature-contribution architecture pages
   and their packaged mirrors to describe repository checks as already executed by `bin/check`'s
   aggregate `checks` step. Documented `bin/check --only checks` and retained direct boundary-check

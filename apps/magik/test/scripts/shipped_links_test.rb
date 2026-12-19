@@ -83,6 +83,38 @@ class MagikScriptsShippedLinksTest < Minitest::Test
     assert_includes finding.fix, "wiki/Home.md:1", "the fix names the file and line to edit"
   end
 
+  # A packaged target that exists is not enough: an installed gem's reader follows
+  # the `#fragment` too, and a missing heading drops them at the top of the page.
+  def test_a_fragment_missing_from_a_packaged_heading_is_reported
+    finding = only("[layout](Project-Layout.md#definitely-missing-heading)",
+                   page: "wiki/Home.md", packaged: packaged_layout, headings: headings)
+
+    assert_equal "MAGIK_DEV_SHIPPED_LINK_MISSING_HEADING", finding.code
+    assert_equal "wiki/Home.md:1", finding.at
+    assert_includes finding.cause, "wiki/Home.md:1"
+    assert_includes finding.cause, "Project-Layout.md#definitely-missing-heading"
+    assert_includes finding.cause, "definitely-missing-heading"
+    assert_includes finding.fix, "wiki/Home.md:1"
+    assert_includes finding.fix, "#project-layout", "fix names an existing heading on the target"
+  end
+
+  def test_a_real_heading_fragment_from_a_packaged_page_is_silent
+    findings = ShippedLinks.audit(
+      links("[move](Project-Layout.md#when-to-move)\n" \
+            "[migration](Project-Layout.md#the-migration-is-mechanical)\n"),
+      page: "wiki/Home.md", packaged: packaged_layout, headings: headings
+    )
+
+    assert_empty findings.map(&:code), findings.map(&:cause).inspect
+  end
+
+  def test_an_unpackaged_target_with_a_fragment_keeps_its_original_finding
+    finding = only("[roadmap](../ROADMAP.md#nowhere)", page: "wiki/Home.md", packaged: ["wiki/Home.md"],
+                                                       headings: headings)
+
+    assert_equal "MAGIK_DEV_SHIPPED_LINK_UNPACKAGED", finding.code
+  end
+
   def test_packaged_siblings_absolute_links_and_fragments_are_silent
     source = <<~MD
       [Models](Models.md)
@@ -124,11 +156,24 @@ class MagikScriptsShippedLinksTest < Minitest::Test
   # @param markdown [String] a page body with exactly one violating link
   # @param page [String] the page's app-root-relative path
   # @param packaged [Array<String>] the packaged paths the rule is held against
+  # @param headings [Hash, nil] app-rel path to slugs, when fragments are checked
   # @return [MagikScripts::Finding]
-  def only(markdown, page:, packaged:)
-    findings = ShippedLinks.audit(links(markdown), page: page, packaged: packaged)
+  def only(markdown, page:, packaged:, headings: nil)
+    findings = ShippedLinks.audit(links(markdown), page: page, packaged: packaged, headings: headings)
 
     assert_equal 1, findings.size, "expected one finding, got #{findings.map(&:code).inspect}"
     findings.first
+  end
+
+  # @return [Array<String>] packaged paths in the fixture
+  def packaged_layout
+    ["wiki/Home.md", "wiki/Project-Layout.md"]
+  end
+
+  # @return [Hash{String => Array<String>}] headings read from the real page
+  def headings
+    slugs = MagikScripts::Markdown.heading_slugs(MagikScripts::Repo.read("wiki/Project-Layout.md"))
+
+    { "wiki/Project-Layout.md" => slugs }
   end
 end
