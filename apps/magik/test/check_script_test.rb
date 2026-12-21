@@ -144,9 +144,9 @@ class CheckScriptTest < Minitest::Test
       "https://raw.githubusercontent.com/developerz-ai/magik/main/apps/magik/absent.rb" => "apps/magik/absent.rb",
       "https://github.com/developerz-ai/magik/raw/main/docs/raw-missing.md?raw=1" => "docs/raw-missing.md",
       "https://github.com/developerz-ai/magik/blob/main/docs/My%20Guide.md#intro" => "docs/My Guide.md",
-      "https://github.com/developerz-ai/magik/blob/refs/heads/feature/topic/apps/magik/absent-ref.md#section" =>
+      "https://github.com/developerz-ai/magik/blob/refs/heads/feature%2Ftopic/apps/magik/absent-ref.md#section" =>
         "apps/magik/absent-ref.md",
-      "https://raw.githubusercontent.com/developerz-ai/magik/feature/topic/apps/magik/absent-ref.rb?raw=1" =>
+      "https://raw.githubusercontent.com/developerz-ai/magik/feature%2Ftopic/apps/magik/absent-ref.rb?raw=1" =>
         "apps/magik/absent-ref.rb"
     }
     advisory = [
@@ -196,6 +196,38 @@ class CheckScriptTest < Minitest::Test
     end
   end
 
+  def test_docs_resolves_known_refs_before_examining_paths
+    with_docs_checkout do |root|
+      FileUtils.mkdir_p(File.join(root, "docs", "apps"))
+      FileUtils.mkdir_p(File.join(root, "apps"))
+      File.write(File.join(root, "docs", "apps", "guide.md"), "# Guide\n")
+      missing = "https://github.com/developerz-ai/magik/blob/main/typo/README.md"
+      present = "https://github.com/developerz-ai/magik/blob/main/docs/apps/guide.md"
+      File.write(File.join(root, "README.md"), "[missing](#{missing})\n[present](#{present})\n")
+      data, status = run_docs_check(root)
+
+      assert_equal 1, status, data.inspect
+      assert_includes data.dig("steps", 0, "got"), missing
+      refute_includes data.dig("steps", 0, "got"), present
+    end
+  end
+
+  def test_docs_resolves_a_locally_known_slash_ref
+    with_docs_checkout do |root|
+      FileUtils.mkdir_p(File.join(root, "docs", "apps"))
+      FileUtils.mkdir_p(File.join(root, "apps"))
+      File.write(File.join(root, "docs", "apps", "guide.md"), "# Guide\n")
+      git = File.join(root, "bin", "git")
+      File.write(git, "#!/bin/sh\nprintf 'feature/topic\\n'\n")
+      FileUtils.chmod(0o755, git)
+      url = "https://github.com/developerz-ai/magik/blob/feature/topic/docs/apps/guide.md"
+      File.write(File.join(root, "README.md"), "[guide](#{url})\n")
+      data, status = run_docs_check(root, path: File.join(root, "bin"))
+
+      assert_equal 0, status, data.inspect
+    end
+  end
+
   def test_docs_resolves_qualified_and_slash_containing_refs
     with_docs_checkout do |root|
       FileUtils.mkdir_p(File.join(root, "docs"))
@@ -203,8 +235,8 @@ class CheckScriptTest < Minitest::Test
       urls = [
         "https://raw.githubusercontent.com/developerz-ai/magik/refs/heads/main/README.md",
         "https://github.com/developerz-ai/magik/blob/refs/heads/main/docs/guide.md",
-        "https://github.com/developerz-ai/magik/raw/feature/topic/docs/guide.md",
-        "https://raw.githubusercontent.com/developerz-ai/magik/feature/topic/docs/guide.md"
+        "https://github.com/developerz-ai/magik/raw/feature%2Ftopic/docs/guide.md",
+        "https://raw.githubusercontent.com/developerz-ai/magik/feature%2Ftopic/docs/guide.md"
       ]
       File.write(File.join(root, "README.md"), urls.map { |url| "[link](#{url})" }.join("\n"))
       data, status = run_docs_check(root)
@@ -284,8 +316,9 @@ class CheckScriptTest < Minitest::Test
     end
   end
 
-  def run_docs_check(root)
+  def run_docs_check(root, path: ENV.fetch("PATH"))
     env = { "RUBYOPT" => nil, "RUBYLIB" => nil, "BUNDLE_GEMFILE" => nil }
+    env["PATH"] = path
     out, _err, status = Open3.capture3(env, RUBY, File.join(root, "bin", "check"), "--only", "docs", "--json")
     data = JSON.parse(out)
 

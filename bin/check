@@ -145,8 +145,8 @@ end
 # checkout and is judged offline, like a relative link. Returns the
 # checkout-relative path for those URLs, and nil for third-party or unrelated
 # URLs so they stay advisory (lychee covers them). The ref segment is
-# discarded; no network access happens here. Slash-containing refs are
-# ambiguous in GitHub URLs, so conflicting plausible paths are reported.
+# discarded; no network access happens here. Unknown slash-containing refs
+# cannot be distinguished from paths and are reported as ambiguous.
 # @param target [String] the raw Markdown link target
 # @return [String, nil] the path under ROOT when the URL targets this checkout
 def checkout_link_path(target)
@@ -167,17 +167,30 @@ end
 def checkout_ref_path(ref_and_path)
   parts = ref_and_path.split("/")
   parts.shift(2) if parts[0] == "refs" && %w[heads tags].include?(parts[1])
-  parts.shift
-  candidates = parts.each_index.map { |index| URI::DEFAULT_PARSER.unescape(parts[index..].join("/")) }
-  select_checkout_candidate(candidates)
+  ref = matching_checkout_ref(parts)
+  if ref
+    parts.shift(ref.split("/").length)
+  elsif parts.first.to_s.match?(/%2f/i) || parts.first.to_s.match?(/\A[0-9a-f]{7,40}\z/i) || parts.length == 2
+    parts.shift
+  else
+    return :ambiguous
+  end
+  URI::DEFAULT_PARSER.unescape(parts.join("/"))
 end
 
-def select_checkout_candidate(candidates)
-  plausible = candidates.select { |path| File.exist?(File.join(ROOT, path.split("/").first)) }
-  existing, missing = plausible.partition { |path| File.exist?(File.join(ROOT, path)) }
-  return :ambiguous if existing.any? && missing.any?
+def matching_checkout_ref(parts)
+  path = parts.join("/")
+  checkout_known_refs.select { |name| path.start_with?("#{name}/") }.max_by(&:length)
+end
 
-  existing.first || plausible.first || candidates.first
+def checkout_known_refs
+  @checkout_known_refs ||= begin
+    args = ["git", "for-each-ref", "--format=%(refname:strip=2)", "refs/heads", "refs/tags"]
+    refs, status = Open3.capture2(*args, err: File::NULL)
+    %w[main master] + (status.success? ? refs.lines.map(&:strip) : [])
+  rescue Errno::ENOENT
+    %w[main master]
+  end
 end
 
 Step = Struct.new(:name, :title, :command, :body, keyword_init: true)
