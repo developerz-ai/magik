@@ -18,10 +18,10 @@ without notice, and `0.0.1` in particular ships no API at all.
 
 Documentation, planning and repository-script fixes only: **no framework behaviour changed, because there
 is none** — the spec was amended from measurement and rewritten as a clean v1, and everything below
-is the rest of the repository being brought back into agreement with it. The two
-non-documentation entries are changes to repository scripts: the docs link scanners now resolve
-fragments against target headings, and the optional PostgreSQL probe now reports its missing `pg`
-prerequisite instead of raising a bare `LoadError`. No framework code and no dependency changed.
+is the rest of the repository being brought back into agreement with it. Repository scripts now resolve
+link fragments against target headings, validate same-repository absolute links, and report the optional
+PostgreSQL probe's missing `pg` prerequisite instead of raising a bare `LoadError`. No framework code
+and no dependency changed.
 
 ### Fixed
 
@@ -34,6 +34,10 @@ prerequisite instead of raising a bare `LoadError`. No framework code and no dep
   template targets are skipped, and the shipped-link scanner retains its mutable-`main` findings.
   Existing file-existence, escape and unpackaged findings are unchanged. Framework behaviour is
   unchanged; no framework code or dependency changed.
+- The blocking docs check now resolves absolute links into this checkout offline and fails when
+  the target path is missing, reporting the source and target. Third-party links stay advisory
+  (lychee). Known refs are resolved before paths; unknown slash-containing refs are reported as
+  ambiguous instead of guessing from existing files. No framework runtime behaviour changed.
 - **Documentation only:** corrected the boundaries and feature-contribution architecture pages
   and their packaged mirrors to describe repository checks as already executed by `bin/check`'s
   aggregate `checks` step. Documented `bin/check --only checks` and retained direct boundary-check
