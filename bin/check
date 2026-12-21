@@ -43,6 +43,7 @@ require "json"
 require "open3"
 require "time"
 require "tmpdir"
+require "uri"
 
 ROOT = File.expand_path("..", __dir__)
 Dir.chdir(ROOT)
@@ -138,6 +139,58 @@ def from_shell(success, out, code, reason:, expected:, fix:, command:)
   return pass(out.to_s.lines.last(3).join.strip, command: command) if success
 
   fail_with(reason: reason, expected: expected, got: out, fix: fix, command: command, exit_code: code)
+end
+
+# An absolute URL into THIS repository is a promise about a file in this
+# checkout and is judged offline, like a relative link. Returns the
+# checkout-relative path for those URLs, and nil for third-party or unrelated
+# URLs so they stay advisory (lychee covers them). The ref segment is
+# discarded; no network access happens here. Unknown slash-containing refs
+# cannot be distinguished from paths and are reported as ambiguous.
+# @param target [String] the raw Markdown link target
+# @return [String, nil] the path under ROOT when the URL targets this checkout
+def checkout_link_path(target)
+  clean = target.split("#").first.to_s.split("?").first.to_s
+  patterns = [
+    %r{\Ahttps?://github\.com/developerz-ai/magik/(?:blob|tree|raw)/(.+)\z},
+    %r{\Ahttps?://raw\.githubusercontent\.com/developerz-ai/magik/(.+)\z}
+  ]
+  patterns.each do |pattern|
+    match = pattern.match(clean)
+    next unless match
+
+    return checkout_ref_path(match[1])
+  end
+  nil
+end
+
+def checkout_ref_path(ref_and_path)
+  parts = ref_and_path.split("/")
+  parts.shift(2) if parts[0] == "refs" && %w[heads tags].include?(parts[1])
+  ref = matching_checkout_ref(parts)
+  if ref
+    parts.shift(ref.split("/").length)
+  elsif parts.first.to_s.match?(/%2f/i) || parts.first.to_s.match?(/\A[0-9a-f]{7,40}\z/i) || parts.length == 2
+    parts.shift
+  else
+    return :ambiguous
+  end
+  URI::DEFAULT_PARSER.unescape(parts.join("/"))
+end
+
+def matching_checkout_ref(parts)
+  path = parts.join("/")
+  checkout_known_refs.select { |name| path.start_with?("#{name}/") }.max_by(&:length)
+end
+
+def checkout_known_refs
+  @checkout_known_refs ||= begin
+    args = ["git", "for-each-ref", "--format=%(refname:strip=2)", "refs/heads", "refs/tags"]
+    refs, status = Open3.capture2(*args, err: File::NULL)
+    %w[main master] + (status.success? ? refs.lines.map(&:strip) : [])
+  rescue Errno::ENOENT
+    %w[main master]
+  end
 end
 
 Step = Struct.new(:name, :title, :command, :body, keyword_init: true)
@@ -486,7 +539,7 @@ STEPS = [
 
   Step.new(
     name: "docs",
-    title: "docs — relative links in Markdown resolve to real files",
+    title: "docs — relative and same-repo absolute links in Markdown resolve to real files",
     command: -> { "bin/check --only docs   # in-process Markdown link scan" },
     body: lambda {
       # Include hidden documentation (agents, workflows and templates), but keep
@@ -501,8 +554,21 @@ STEPS = [
         # a promise that the path exists.
         body = body.gsub(/^```.*?^```/m, "")
         body.scan(/\[[^\]\n]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/).each do |(target)|
-          next if target.start_with?("http://", "https://", "mailto:", "#", "<")
+          next if target.start_with?("mailto:", "#", "<")
           next if target.include?("{") || target.include?("$")
+
+          if target.start_with?("http://", "https://")
+            checkout_path = checkout_link_path(target)
+            next unless checkout_path
+
+            if checkout_path == :ambiguous
+              broken << "#{file}  ->  #{target} (ambiguous ref and path)"
+              next
+            end
+
+            broken << "#{file}  ->  #{target}" unless File.exist?(File.join(ROOT, checkout_path))
+            next
+          end
 
           path = target.split("#").first.to_s.split("?").first.to_s
           next if path.empty?
@@ -514,13 +580,13 @@ STEPS = [
 
       unless broken.empty?
         next fail_with(reason: "broken_markdown_links", command: "bin/check --only docs", exit_code: nil,
-                       expected: "every relative Markdown link points at a file that exists",
+                       expected: "every relative and same-repo absolute Markdown link points at a file that exists",
                        got: "#{broken.size} broken link(s):\n  #{broken.join("\n  ")}",
                        fix: "fix the link target, or create the file it points at " \
                             "(each line above is `source -> target`)")
       end
 
-      pass("#{files.size} Markdown files scanned, every relative link resolves",
+      pass("#{files.size} Markdown files scanned, every relative and same-repo absolute link resolves",
            command: "bin/check --only docs")
     }
   ),

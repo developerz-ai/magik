@@ -134,6 +134,157 @@ class CheckScriptTest < Minitest::Test
     end
   end
 
+  def test_docs_rejects_same_checkout_absolute_links_whose_path_is_missing
+    # An absolute URL into THIS repository is a promise about a file in this
+    # checkout. It must be judged offline, the same as a relative link, while
+    # an absolute URL anywhere else stays advisory.
+    missing = {
+      "https://github.com/developerz-ai/magik/blob/main/docs/idea/absent.md" => "docs/idea/absent.md",
+      "https://github.com/developerz-ai/magik/tree/master/apps/magik/absent_dir" => "apps/magik/absent_dir",
+      "https://raw.githubusercontent.com/developerz-ai/magik/main/apps/magik/absent.rb" => "apps/magik/absent.rb",
+      "https://github.com/developerz-ai/magik/raw/main/docs/raw-missing.md?raw=1" => "docs/raw-missing.md",
+      "https://github.com/developerz-ai/magik/blob/main/docs/My%20Guide.md#intro" => "docs/My Guide.md",
+      "https://github.com/developerz-ai/magik/blob/refs/heads/feature%2Ftopic/apps/magik/absent-ref.md#section" =>
+        "apps/magik/absent-ref.md",
+      "https://raw.githubusercontent.com/developerz-ai/magik/feature%2Ftopic/apps/magik/absent-ref.rb?raw=1" =>
+        "apps/magik/absent-ref.rb"
+    }
+    advisory = [
+      "https://example.invalid/absent",
+      "https://github.com/developerz-ai/ultimate/blob/main/absent.md",
+      "https://raw.githubusercontent.com/developerz-ai/ultimate/main/absent.rb"
+    ]
+
+    with_docs_checkout do |root|
+      source = "README.md"
+      links = missing.keys.map { |url| "[missing](#{url})" } + advisory.map { |url| "[elsewhere](#{url})" }
+      # Present targets, including fragment/query suffixes and a non-main ref,
+      # must resolve against the checkout and keep the step green.
+      links << "[present](https://github.com/developerz-ai/magik/blob/main/README.md#heading)"
+      links << "[present query](https://raw.githubusercontent.com/developerz-ai/magik/abc123/README.md?raw=1)"
+      # A broken relative link must still be reported in the same scan.
+      links << "[relative](missing-relative.md)"
+      File.write(File.join(root, source), "#{links.join("\n")}\n")
+
+      data, status = run_docs_check(root)
+
+      assert_equal 1, status, data.inspect
+      refute data["ok"]
+      assert_equal "broken_markdown_links", data.dig("steps", 0, "reason")
+      got = data.dig("steps", 0, "got")
+
+      missing.each_key { |url| assert_includes got, "#{source}  ->  #{url}" }
+      assert_includes got, "#{source}  ->  missing-relative.md"
+      advisory.each { |url| refute_includes got, "#{source}  ->  #{url}" }
+
+      # Remove the deliberately broken relative link, then create exactly the
+      # same-checkout targets. The third-party URLs still point at paths that
+      # do not exist here and must remain advisory.
+      File.write(File.join(root, source), "#{links[0..-2].join("\n")}\n")
+      missing.each_value do |path|
+        target = File.join(root, path)
+        FileUtils.mkdir_p(File.dirname(target))
+        File.write(target, "# Restored\n")
+      end
+
+      data, status = run_docs_check(root)
+
+      assert_equal 0, status, data.inspect
+      assert data["ok"]
+      assert_equal "pass", data.dig("steps", 0, "status")
+      assert_includes data.dig("steps", 0, "got"), "Markdown files scanned"
+    end
+  end
+
+  def test_docs_resolves_known_refs_before_examining_paths
+    with_docs_checkout do |root|
+      FileUtils.mkdir_p(File.join(root, "docs", "apps"))
+      FileUtils.mkdir_p(File.join(root, "apps"))
+      File.write(File.join(root, "docs", "apps", "guide.md"), "# Guide\n")
+      missing = "https://github.com/developerz-ai/magik/blob/main/typo/README.md"
+      present = "https://github.com/developerz-ai/magik/blob/main/docs/apps/guide.md"
+      File.write(File.join(root, "README.md"), "[missing](#{missing})\n[present](#{present})\n")
+      data, status = run_docs_check(root)
+
+      assert_equal 1, status, data.inspect
+      assert_includes data.dig("steps", 0, "got"), missing
+      refute_includes data.dig("steps", 0, "got"), present
+    end
+  end
+
+  def test_docs_resolves_a_locally_known_slash_ref
+    with_docs_checkout do |root|
+      FileUtils.mkdir_p(File.join(root, "docs", "apps"))
+      FileUtils.mkdir_p(File.join(root, "apps"))
+      File.write(File.join(root, "docs", "apps", "guide.md"), "# Guide\n")
+      git = File.join(root, "bin", "git")
+      File.write(git, "#!/bin/sh\nprintf 'feature/topic\\n'\n")
+      FileUtils.chmod(0o755, git)
+      url = "https://github.com/developerz-ai/magik/blob/feature/topic/docs/apps/guide.md"
+      File.write(File.join(root, "README.md"), "[guide](#{url})\n")
+      data, status = run_docs_check(root, path: File.join(root, "bin"))
+
+      assert_equal 0, status, data.inspect
+    end
+  end
+
+  def test_docs_resolves_qualified_and_slash_containing_refs
+    with_docs_checkout do |root|
+      FileUtils.mkdir_p(File.join(root, "docs"))
+      File.write(File.join(root, "docs", "guide.md"), "# Guide\n")
+      urls = [
+        "https://raw.githubusercontent.com/developerz-ai/magik/refs/heads/main/README.md",
+        "https://github.com/developerz-ai/magik/blob/refs/heads/main/docs/guide.md",
+        "https://github.com/developerz-ai/magik/raw/feature%2Ftopic/docs/guide.md",
+        "https://raw.githubusercontent.com/developerz-ai/magik/feature%2Ftopic/docs/guide.md"
+      ]
+      File.write(File.join(root, "README.md"), urls.map { |url| "[link](#{url})" }.join("\n"))
+      data, status = run_docs_check(root)
+
+      assert_equal 0, status, data.inspect
+    end
+  end
+
+  def test_docs_checks_missing_targets_when_ref_component_matches_checkout_directory
+    with_docs_checkout do |root|
+      FileUtils.mkdir_p(File.join(root, "topic"))
+      FileUtils.mkdir_p(File.join(root, "docs"))
+      File.write(File.join(root, "docs", "guide.md"), "# Guide\n")
+      urls = [
+        "https://github.com/developerz-ai/magik/blob/feature/topic/docs/guide.md",
+        "https://raw.githubusercontent.com/developerz-ai/magik/feature/topic/docs/guide.md"
+      ]
+      File.write(File.join(root, "README.md"), urls.map { |url| "[link](#{url})" }.join("\n"))
+      data, status = run_docs_check(root)
+
+      assert_equal 1, status, data.inspect
+      assert_includes data.dig("steps", 0, "got"), "ambiguous ref and path"
+
+      File.delete(File.join(root, "docs", "guide.md"))
+      data, status = run_docs_check(root)
+
+      assert_equal 1, status, data.inspect
+      urls.each { |url| assert_includes data.dig("steps", 0, "got"), url }
+    end
+  end
+
+  def test_docs_rejects_conflicting_existing_and_missing_candidate_paths
+    with_docs_checkout do |root|
+      FileUtils.mkdir_p(File.join(root, "topic"))
+      FileUtils.mkdir_p(File.join(root, "docs"))
+      File.write(File.join(root, "docs", "guide.md"), "# Guide\n")
+      urls = [
+        "https://github.com/developerz-ai/magik/blob/feature/topic/docs/guide.md",
+        "https://raw.githubusercontent.com/developerz-ai/magik/feature/topic/docs/guide.md"
+      ]
+      File.write(File.join(root, "README.md"), urls.map { |url| "[link](#{url})" }.join("\n"))
+      data, status = run_docs_check(root)
+
+      assert_equal 1, status, data.inspect
+      urls.each { |url| assert_includes data.dig("steps", 0, "got"), url }
+    end
+  end
+
   def test_docs_excludes_existing_ignored_directories_and_git_metadata
     with_docs_checkout do |root|
       %w[vendor doc node_modules tmp .git].each do |directory|
@@ -165,8 +316,9 @@ class CheckScriptTest < Minitest::Test
     end
   end
 
-  def run_docs_check(root)
+  def run_docs_check(root, path: ENV.fetch("PATH"))
     env = { "RUBYOPT" => nil, "RUBYLIB" => nil, "BUNDLE_GEMFILE" => nil }
+    env["PATH"] = path
     out, _err, status = Open3.capture3(env, RUBY, File.join(root, "bin", "check"), "--only", "docs", "--json")
     data = JSON.parse(out)
 
