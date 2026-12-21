@@ -146,6 +146,31 @@ class BinCheckGateTest < Minitest::Test
     assert_equal "pass", step["status"], step.inspect
   end
 
+  # The docs step scans test fixtures too (they are Markdown under the checkout
+  # root, not packaged pages), so a fixture is the smallest real input that
+  # exercises the fragment rule through the same subprocess CI invokes.
+  def test_docs_step_resolves_fragments_against_the_target_headings
+    with_docs_fixture("[layout](../../wiki/Project-Layout.md#when-to-move)") do |step, out, err|
+      assert_docs_step_passed(step, err, out)
+    end
+
+    with_docs_fixture("[layout](../../wiki/Project-Layout.md#definitely-missing-heading)") do |step, out, err|
+      refute_docs_step_passed(step, err, out)
+      assert_equal "broken_markdown_links", step["reason"], step.inspect
+      assert_includes step["got"], "apps/magik/test/fixtures/docs_fragment.md"
+      assert_includes step["got"], "definitely-missing-heading"
+      assert_includes step["got"], "../../wiki/Project-Layout.md#definitely-missing-heading"
+    end
+  end
+
+  def test_docs_step_accepts_linked_heading_after_indented_code
+    target = "    ```\n## [Setup](Project-Layout.md)\n```\n# Hidden\n    ```\n# Still hidden\n```\n"
+
+    with_docs_fixture("[setup](../../wiki/Project-Layout.md#setup)", target: target) do |step, out, err|
+      assert_docs_step_passed(step, err, out)
+    end
+  end
+
   def test_install_step_rejects_a_wrong_name
     step, = run_install_with_stub(JSON.generate(name: "other", version: Magik::VERSION, status: "ok"))
 
@@ -217,6 +242,50 @@ class BinCheckGateTest < Minitest::Test
   # A file this test reads must exist, so a moved path fails as itself instead
   # of as a mysteriously empty match or a stale contract.
   #
+  # Run each fixture in an isolated checkout so concurrent docs scans cannot see it.
+  #
+  # @param body [String] the fixture's Markdown
+  # @yieldparam step [Hash] the step's JSON verdict
+  # @yieldparam out [String] the child's stdout
+  # @yieldparam err [String] the child's stderr
+  # @return [void]
+  def with_docs_fixture(body, target: "# Project layout\n\n## When to move\n")
+    Dir.mktmpdir("magik-check-docs") do |root|
+      %w[bin/check apps/magik/scripts/lib/markdown.rb].each do |path|
+        copy = File.join(root, path)
+        FileUtils.mkdir_p(File.dirname(copy))
+        FileUtils.cp(File.join(ROOT, path), copy)
+      end
+      target_path = File.join(root, "apps/magik/wiki/Project-Layout.md")
+      FileUtils.mkdir_p(File.dirname(target_path))
+      File.write(target_path, target)
+      fixture = File.join(root, "apps", "magik", "test", "fixtures", "docs_fragment.md")
+      FileUtils.mkdir_p(File.dirname(fixture))
+      File.write(fixture, "# Fragment fixture\n\n#{body}\n")
+      out, err, _status = Open3.capture3(RbConfig.ruby, File.join(root, "bin/check"), "--only", "docs", "--json")
+      step = JSON.parse(out).fetch("steps").first
+
+      assert_equal "docs", step["name"], "wrong step: #{out}"
+      yield step, out, err
+    end
+  end
+
+  # @param step [Hash] the docs step verdict
+  # @param err [String] stderr for the failure message
+  # @param out [String] stdout for the failure message
+  # @return [void]
+  def assert_docs_step_passed(step, err, out)
+    assert_equal "pass", step["status"], step.inspect + err + out
+  end
+
+  # @param step [Hash] the docs step verdict
+  # @param err [String] stderr for the failure message
+  # @param out [String] stdout for the failure message
+  # @return [void]
+  def refute_docs_step_passed(step, err, out)
+    refute_equal "pass", step["status"], step.inspect + err + out
+  end
+
   # @param path [String] absolute path
   # @param what [String] what the path is, for the failure message
   # @return [void]

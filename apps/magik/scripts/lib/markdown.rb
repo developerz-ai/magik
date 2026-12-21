@@ -22,7 +22,7 @@ module MagikScripts
     # The opening of a fenced block: three or more backticks or tildes, then an
     # optional info string whose first word is the language.
     # @return [Regexp]
-    FENCE_OPEN = /\A\s*(`{3,}|~{3,})\s*([A-Za-z0-9_+-]*)/
+    FENCE_OPEN = /\A {0,3}(`{3,}|~{3,})[\t ]*([A-Za-z0-9_+-]*)/
 
     # `[text](target)`, with an optional quoted title.
     # @return [Regexp]
@@ -82,6 +82,51 @@ module MagikScripts
       (stop ? rest.first(stop) : rest).join
     end
 
+    # GitHub-style anchors for ATX and Setext headings in document order.
+    # Fenced blocks are ignored: a `#` at the start of an example is not a
+    # heading the reader can jump to.
+    #
+    # @param source [String] Markdown text
+    # @return [Array<String>] downcased slugs with spaces turned into hyphens
+    # @example
+    #   Markdown.heading_slugs("## When to move")
+    #   # => ["when-to-move"]
+    def self.heading_slugs(source)
+      lines = new(source.to_s).without_fences.lines
+      used = {}
+      counts = Hash.new(0)
+      lines.each_with_index.filter_map do |line, index|
+        title = heading_title(line, index.positive? ? lines[index - 1] : nil)
+        next if title.nil? || title.strip.empty?
+
+        base = title.gsub(LINK, '\1').downcase.gsub(/[^\p{Word}\- ]/, "").tr(" ", "-")
+        unique_slug(base, used, counts)
+      end
+    end
+
+    def self.heading_title(line, previous)
+      title = line.chomp[/\A {0,3}\#{1,6}[\t ]+(.*?)[\t ]*\#*[\t ]*\z/, 1]
+      return title unless title.nil?
+      return unless previous && line.match?(/\A {0,3}(?:=+|-+)[\t ]*\r?\n?\z/)
+
+      candidate = previous.chomp
+      return if candidate.strip.empty? || candidate.match?(/\A {4}|\A {0,3}\#{1,6}(?:[\t ]|\z)/)
+
+      candidate.strip
+    end
+    private_class_method :heading_title
+
+    def self.unique_slug(base, used, counts)
+      slug = base
+      while used.key?(slug)
+        counts[base] += 1
+        slug = "#{base}-#{counts[base]}"
+      end
+      used[slug] = true
+      slug
+    end
+    private_class_method :unique_slug
+
     # The cells of every pipe-table row in `text`, header and separator rows
     # dropped. The header is recognised by the separator underneath it, which
     # is the only thing that distinguishes it from a data row.
@@ -134,7 +179,7 @@ module MagikScripts
         if open.nil?
           match = FENCE_OPEN.match(line)
           open = { marker: match[1], lang: match[2].downcase, line: number } if match
-        elsif line.strip == open[:marker]
+        elsif line.match?(/\A {0,3}#{Regexp.escape(open[:marker][0])}{#{open[:marker].length},}[\t ]*\r?\n?\z/)
           out << Fence.new(lang: open[:lang], body: body.join, line: open[:line])
           open = nil
           body = []

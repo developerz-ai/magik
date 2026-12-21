@@ -16,15 +16,24 @@ without notice, and `0.0.1` in particular ships no API at all.
 
 ## [Unreleased]
 
-Documentation and planning only, with two tooling exceptions: **no framework behaviour changed, because there
+Documentation, planning and repository-script fixes only: **no framework behaviour changed, because there
 is none** — the spec was amended from measurement and rewritten as a clean v1, and everything below
-is the rest of the repository being brought back into agreement with it. The optional PostgreSQL probe now
-reports its missing `pg` prerequisite instead of raising a bare `LoadError`, and the docs check validates
-same-repository absolute links. No framework code and
-no dependency changed.
+is the rest of the repository being brought back into agreement with it. Repository scripts now resolve
+link fragments against target headings, validate same-repository absolute links, and report the optional
+PostgreSQL probe's missing `pg` prerequisite instead of raising a bare `LoadError`. No framework code
+and no dependency changed.
 
 ### Fixed
 
+- **Both documentation link scanners now resolve a link's `#fragment` against the target Markdown
+  file's headings and fail when no heading matches.** `bin/check`'s `docs` step reports reason
+  `broken_markdown_links` and `apps/magik/scripts/checks/shipped_links.rb` emits
+  `MAGIK_DEV_SHIPPED_LINK_MISSING_HEADING`; both name the source link and the unresolved fragment so
+  the edit is unambiguous. The shipped-link scanner checks only in-scope packaged `.md` targets;
+  `bin/check` also checks Markdown targets in the checkout. Pure `#fragment`, external URLs and
+  template targets are skipped, and the shipped-link scanner retains its mutable-`main` findings.
+  Existing file-existence, escape and unpackaged findings are unchanged. Framework behaviour is
+  unchanged; no framework code or dependency changed.
 - The blocking docs check now resolves absolute links into this checkout offline and fails when
   the target path is missing, reporting the source and target. Third-party links stay advisory
   (lychee). Known refs are resolved before paths; unknown slash-containing refs are reported as

@@ -3,6 +3,7 @@
 require "fileutils"
 require "json"
 require "open3"
+require "pathname"
 require "rbconfig"
 require "tmpdir"
 require "test_helper"
@@ -98,7 +99,7 @@ class CheckScriptTest < Minitest::Test
       with_docs_checkout do |root|
         source = File.join(root, relative_source)
         FileUtils.mkdir_p(File.dirname(source))
-        File.write(File.join(File.dirname(source), "target.md"), "# Target\n")
+        File.write(File.join(File.dirname(source), "target.md"), "# Target\n\n## Heading\n")
         File.write(source, <<~MARKDOWN)
           [plain](target.md)
           [fragment](target.md#heading)
@@ -124,12 +125,15 @@ class CheckScriptTest < Minitest::Test
         assert data["ok"]
         assert_includes data.dig("steps", 0, "got"), "2 Markdown files scanned"
 
-        File.open(source, "a") { |file| file.puts("[broken](missing.md?view=raw#heading)") }
+        # An existing target with an absent heading must fail the fragment
+        # check even though the file itself resolves.
+        File.open(source, "a") { |file| file.puts("[broken](target.md?view=raw#missing-heading)") }
         data, status = run_docs_check(root)
 
         assert_equal 1, status, "#{relative_source}: #{data.inspect}"
         assert_equal "broken_markdown_links", data.dig("steps", 0, "reason")
-        assert_includes data.dig("steps", 0, "got"), "#{relative_source}  ->  missing.md?view=raw#heading"
+        assert_includes data.dig("steps", 0, "got"),
+                        "#{relative_source}  ->  target.md?view=raw#missing-heading (missing heading # missing-heading)"
       end
     end
   end
@@ -304,14 +308,51 @@ class CheckScriptTest < Minitest::Test
     end
   end
 
+  def test_docs_decodes_fragments_and_does_not_read_outside_checkout
+    with_docs_checkout do |root|
+      File.write(File.join(root, "target.md"), "# Café\n# C++\n")
+      File.write(File.join(root, "README.md"), "[cafe](target.md#caf%C3%A9)\n")
+      data, status = run_docs_check(root)
+
+      assert_equal 0, status, data.inspect
+      File.write(File.join(root, "README.md"), "[plus](target.md#c++)\n")
+      data, status = run_docs_check(root)
+
+      assert_equal 1, status, data.inspect
+
+      Dir.mktmpdir("magik-outside") do |outside|
+        File.write(File.join(outside, "secret.md"), "# Secret\n")
+        File.symlink(File.join(outside, "secret.md"), File.join(root, "outside.md"))
+        File.write(File.join(root, "README.md"), "[outside](outside.md#secret)\n")
+        data, status = run_docs_check(root)
+
+        assert_equal 1, status, data.inspect
+        assert_equal "broken_markdown_links", data.dig("steps", 0, "reason")
+        relative = Pathname.new(File.join(outside, "secret.md")).relative_path_from(Pathname.new(root))
+        File.write(File.join(root, "README.md"), "[outside](#{relative}#secret)\n")
+        data, status = run_docs_check(root)
+
+        assert_equal 1, status, data.inspect
+        assert_includes data.dig("steps", 0, "got"), "outside checkout"
+      end
+    end
+  end
+
   private
 
   # Copy the actual gate into a checkout-shaped sandbox so its ROOT and cwd
   # resolve here, without touching the real checkout or stubbing other steps.
+  # The shared Markdown helper is copied too: the docs step resolves #fragments
+  # against target headings with it, so the sandbox must run the same rule the
+  # real checkout does rather than the fallback for a missing helper.
   def with_docs_checkout
     Dir.mktmpdir("magik-check-docs") do |root|
       FileUtils.mkdir_p(File.join(root, "bin"))
       FileUtils.cp(CHECK, File.join(root, "bin", "check"))
+      helper = File.expand_path("../scripts/lib/markdown.rb", __dir__)
+      target = File.join(root, "apps", "magik", "scripts", "lib", "markdown.rb")
+      FileUtils.mkdir_p(File.dirname(target))
+      FileUtils.cp(helper, target)
       yield root
     end
   end

@@ -68,4 +68,85 @@ class MagikScriptsMarkdownTest < Minitest::Test
 
     assert_equal [["`MAGIK_A`", "a"]], rows
   end
+
+  def test_heading_slugs_mixed_atx_levels_and_punctuation
+    source = <<~MD
+      # First Heading
+      ## When to move
+      ### R1 — One concept
+      ###### Deep (but plain) heading
+      ####### seven hashes is not an ATX heading
+    MD
+
+    assert_equal [
+      "first-heading", "when-to-move", "r1--one-concept", "deep-but-plain-heading"
+    ], Markdown.heading_slugs(source)
+  end
+
+  def test_heading_slugs_preserve_underscores_and_drop_other_punctuation
+    source = "# audited — immutable_after — idempotent_by\n# C++ & C#: a/b.c\n"
+
+    assert_equal ["audited--immutable_after--idempotent_by", "c--c-abc"],
+                 Markdown.heading_slugs(source)
+  end
+
+  def test_heading_slugs_ignore_fenced_blocks_but_keep_later_headings
+    source = <<~MD
+      # Before
+
+      ```ruby
+      # not-a-heading
+      ## neither-is-this
+      ```
+
+      ~~~
+      ### nor-this
+      ~~~
+
+      ## After
+    MD
+
+    assert_equal %w[before after], Markdown.heading_slugs(source)
+  end
+
+  def test_heading_slugs_read_the_real_packaged_heading
+    slugs = Markdown.heading_slugs(MagikScripts::Repo.read("wiki/Project-Layout.md"))
+
+    assert_includes slugs, "when-to-move"
+    assert_includes slugs, "the-migration-is-mechanical"
+  end
+
+  def test_heading_slugs_include_indented_and_setext_headings
+    source = "  ## Indented\n    # code\nSetext heading\n---\nOther\n===\n# Last\n---\n"
+
+    assert_equal %w[indented setext-heading other last], Markdown.heading_slugs(source)
+  end
+
+  def test_heading_slugs_disambiguate_duplicates_and_literal_suffixes
+    source = "# Setup\n# Setup\n# Setup-1\n# Setup\n# Setup-1\n"
+
+    assert_equal %w[setup setup-1 setup-1-1 setup-2 setup-1-2], Markdown.heading_slugs(source)
+  end
+
+  def test_longer_closing_fences_do_not_hide_following_headings_or_links
+    source = "```ruby\n# hidden\n````\n# Visible\n[visible](ok.md)\n"
+    document = Markdown.new(source)
+
+    assert_equal ["visible"], Markdown.heading_slugs(source)
+    assert_equal ["ok.md"], document.links.map(&:target)
+    assert_equal "# hidden\n", document.fences.first.body
+  end
+
+  def test_indented_fence_markers_do_not_open_or_close_fences
+    source = "    ```\n# Setup\n```\n# Hidden\n    ```\n# Still hidden\n```\n# After\n"
+
+    assert_equal %w[setup after], Markdown.heading_slugs(source)
+    assert_equal "# Hidden\n    ```\n# Still hidden\n", Markdown.new(source).fences.first.body
+  end
+
+  def test_heading_slugs_use_inline_link_labels
+    source = "## [Setup](guide.md)\n[Other](other.md)\n---\n## [Setup](elsewhere.md)\n"
+
+    assert_equal %w[setup other setup-1], Markdown.heading_slugs(source)
+  end
 end
