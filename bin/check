@@ -566,7 +566,8 @@ STEPS = [
               title = line.chomp[/\A\#{1,6}[\t ]+(.*?)[\t ]*\#*[\t ]*\z/, 1]
               next if title.nil? || title.strip.empty?
 
-              title.downcase.gsub(/[^\p{Word}\- ]/, "").tr(" ", "-")
+              title.gsub(/\[([^\]\n]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/, '\1')
+                   .downcase.gsub(/[^\p{Word}\- ]/, "").tr(" ", "-")
             end
           end
         end
@@ -578,7 +579,11 @@ STEPS = [
         body = File.read(file)
         # Strip fenced code blocks: a link inside an example is illustration, not
         # a promise that the path exists.
-        body = body.gsub(/^```.*?^```/m, "")
+        body = if defined?(MagikScripts::Markdown)
+                 MagikScripts::Markdown.new(body).without_fences
+               else
+                 body.gsub(/^ {0,3}```.*?^ {0,3}```[\t ]*$/m, "")
+               end
         body.scan(/\[[^\]\n]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/).each do |(target)|
           next if target.start_with?("mailto:", "#", "<")
           next if target.include?("{") || target.include?("$")

@@ -136,4 +136,17 @@ class MagikScriptsMarkdownTest < Minitest::Test
     assert_equal ["ok.md"], document.links.map(&:target)
     assert_equal "# hidden\n", document.fences.first.body
   end
+
+  def test_indented_fence_markers_do_not_open_or_close_fences
+    source = "    ```\n# Setup\n```\n# Hidden\n    ```\n# Still hidden\n```\n# After\n"
+
+    assert_equal %w[setup after], Markdown.heading_slugs(source)
+    assert_equal "# Hidden\n    ```\n# Still hidden\n", Markdown.new(source).fences.first.body
+  end
+
+  def test_heading_slugs_use_inline_link_labels
+    source = "## [Setup](guide.md)\n[Other](other.md)\n---\n## [Setup](elsewhere.md)\n"
+
+    assert_equal %w[setup other setup-1], Markdown.heading_slugs(source)
+  end
 end

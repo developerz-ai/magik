@@ -163,6 +163,14 @@ class BinCheckGateTest < Minitest::Test
     end
   end
 
+  def test_docs_step_accepts_linked_heading_after_indented_code
+    target = "    ```\n## [Setup](Project-Layout.md)\n```\n# Hidden\n    ```\n# Still hidden\n```\n"
+
+    with_docs_fixture("[setup](../../wiki/Project-Layout.md#setup)", target: target) do |step, out, err|
+      assert_docs_step_passed(step, err, out)
+    end
+  end
+
   def test_install_step_rejects_a_wrong_name
     step, = run_install_with_stub(JSON.generate(name: "other", version: Magik::VERSION, status: "ok"))
 
@@ -241,16 +249,16 @@ class BinCheckGateTest < Minitest::Test
   # @yieldparam out [String] the child's stdout
   # @yieldparam err [String] the child's stderr
   # @return [void]
-  def with_docs_fixture(body)
+  def with_docs_fixture(body, target: "# Project layout\n\n## When to move\n")
     Dir.mktmpdir("magik-check-docs") do |root|
       %w[bin/check apps/magik/scripts/lib/markdown.rb].each do |path|
-        target = File.join(root, path)
-        FileUtils.mkdir_p(File.dirname(target))
-        FileUtils.cp(File.join(ROOT, path), target)
+        copy = File.join(root, path)
+        FileUtils.mkdir_p(File.dirname(copy))
+        FileUtils.cp(File.join(ROOT, path), copy)
       end
-      target = File.join(root, "apps/magik/wiki/Project-Layout.md")
-      FileUtils.mkdir_p(File.dirname(target))
-      File.write(target, "# Project layout\n\n## When to move\n")
+      target_path = File.join(root, "apps/magik/wiki/Project-Layout.md")
+      FileUtils.mkdir_p(File.dirname(target_path))
+      File.write(target_path, target)
       fixture = File.join(root, "apps", "magik", "test", "fixtures", "docs_fragment.md")
       FileUtils.mkdir_p(File.dirname(fixture))
       File.write(fixture, "# Fragment fixture\n\n#{body}\n")

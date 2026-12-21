@@ -22,7 +22,7 @@ module MagikScripts
     # The opening of a fenced block: three or more backticks or tildes, then an
     # optional info string whose first word is the language.
     # @return [Regexp]
-    FENCE_OPEN = /\A\s*(`{3,}|~{3,})\s*([A-Za-z0-9_+-]*)/
+    FENCE_OPEN = /\A {0,3}(`{3,}|~{3,})[\t ]*([A-Za-z0-9_+-]*)/
 
     # `[text](target)`, with an optional quoted title.
     # @return [Regexp]
@@ -99,7 +99,7 @@ module MagikScripts
         title = heading_title(line, index.positive? ? lines[index - 1] : nil)
         next if title.nil? || title.strip.empty?
 
-        base = title.downcase.gsub(/[^\p{Word}\- ]/, "").tr(" ", "-")
+        base = title.gsub(LINK, '\1').downcase.gsub(/[^\p{Word}\- ]/, "").tr(" ", "-")
         unique_slug(base, used, counts)
       end
     end

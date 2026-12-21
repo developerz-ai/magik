@@ -172,6 +172,12 @@ class MagikScriptsShippedLinksTest < Minitest::Test
 
       assert_predicate status, :success?, err
       assert_equal MagikScripts::Result::PASS.to_s, out.strip
+
+      File.write("#{dir}/target.md", "    ```\n# [Absent](target.md)\n```\n# Hidden\n```\n")
+      out, err, status = Open3.capture3(RbConfig.ruby, "-e", script, dir)
+
+      assert_predicate status, :success?, err
+      assert_equal MagikScripts::Result::PASS.to_s, out.strip
     end
   end
 
