@@ -146,6 +146,8 @@ and no dependency changed.
 
 ### Changed
 
+- The repository's own Minitest suite runs on [fast_rspec](https://github.com/developerz-ai/fast_rspec), one process per
+  core. Without the gem it runs on plain Minitest as before. Nothing changes for apps or in the scaffold.
 - **Development Ruby 3.4.10 → 4.0.10** (GHSA-34m4-m9fh-gqp5, heap overflow in String case
   conversion; patched in 3.3.14 / 3.4.13 / 4.0.10): `apps/magik/.ruby-version`, `mise.toml`, the
   `bin/setup` fix lines and the error-code page name 4.0.10; the devcontainer moves from CRuby 3.2 to

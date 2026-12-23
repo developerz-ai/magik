@@ -10,6 +10,8 @@ group :development, :test do
   gem "rake", "~> 13.0"
 
   # Test framework. Minitest, never RSpec (docs/idea/00-build-spec.md, Phase 9).
+  # fast_rspec runs these tests on every core.
+  gem "fast_rspec", "~> 1.0"
   gem "minitest", "~> 6.0"
   gem "minitest-reporters", "~> 1.6"
   gem "simplecov", "~> 1.2", require: false

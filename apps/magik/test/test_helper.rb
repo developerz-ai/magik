@@ -10,6 +10,12 @@
 # so every development gem is loaded behind a rescue.
 
 begin
+  require "fast_rspec"
+rescue LoadError
+  # fast_rspec is not installed; run on plain minitest.
+end
+
+begin
   require "simplecov"
   SimpleCov.start do
     enable_coverage :branch
