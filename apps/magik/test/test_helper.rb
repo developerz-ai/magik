@@ -11,8 +11,9 @@
 
 begin
   require "fast_rspec"
-rescue LoadError
-  # fast_rspec is not installed; run on plain minitest.
+rescue LoadError => e
+  # Not installed: run on plain minitest. Any other file that is missing means a broken install.
+  raise unless e.path == "fast_rspec"
 end
 
 begin
