@@ -127,8 +127,5 @@ Thumbs.db
 .claude/.local/
 .claude/worktrees/
 
-# CodeGraph index
-.codegraph/
-
 # Logs
 *.log
