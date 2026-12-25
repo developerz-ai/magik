@@ -130,6 +130,10 @@ Design: [`docs/architecture/09-shipped-docs.md`](docs/architecture/09-shipped-do
 | A screen is a whole page | Planned phase-2 `layout` is the shell. `magik new` must generate working `:App` with sidebar on first run; screen without layout or explicit `layout: :None` must fail boot. |
 | Generators choose paths | Follow [`wiki/Project-Layout.md`](apps/magik/wiki/Project-Layout.md) and [`dummy/`](apps/magik/dummy/). |
 
+## Finding code: ulsp
+
+Ask the `ulsp` MCP server before a grep and read loop: `explore` for where something is and how it works, `relations` for who calls it. Before you change a symbol run `impact`, and fix the cause its callers share. Grep stays right for strings, comments and config.
+
 ## Commands
 
 Run from the repository root. `bin/check` is the gate before claiming done; never claim unrun lint/docs coverage.
