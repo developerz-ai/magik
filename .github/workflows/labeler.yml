@@ -2,24 +2,15 @@ name: labeler
 
 # Applies the path-based labels in .github/labeler.yml to every pull request.
 #
-# `pull_request_target` rather than `pull_request`, and the reason is the permission: a
-# `pull_request` run from a FORK gets a read-only token, so labelling silently does nothing on
-# exactly the contributions where an automatic label is most useful. `pull_request_target` runs in
-# the context of the base repository and can write.
+# `pull_request`, not `pull_request_target`: GitHub refuses the latter on public repositories by
+# default, so every run ended in `startup_failure`. A fork's token is read-only, so a fork PR is
+# skipped rather than failed.
 #
-# That trigger is dangerous in general, because it hands a writable token to a workflow evaluated
-# against a pull request an untrusted author controls. It is safe HERE for one specific reason, and
-# it stops being safe the moment that reason stops holding:
-#
-#   THIS WORKFLOW NEVER CHECKS OUT THE PULL REQUEST'S CODE, AND NEVER RUNS IT.
-#
-# `actions/labeler` reads the changed-file list from the API and reads `.github/labeler.yml` from
-# the BASE branch — nothing from the head is executed. So do not add `actions/checkout` here, do
-# not add a build step, and do not add a step that reads a script out of the PR. If this workflow
-# ever needs to run something from the diff, it needs a different trigger.
+# The writable token stays harmless only while this never checks out or runs the PR's code:
+# `actions/labeler` reads the changed-file list from the API.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
@@ -33,10 +24,11 @@ concurrency:
 jobs:
   label:
     name: label
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/labeler@v7
+      - uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
         with:
           configuration-path: .github/labeler.yml
           # Labels come OFF again when the files that earned them leave the diff. Without this, a
